@@ -50,10 +50,18 @@ function makeComponentInteraction(customId: string, overrides?: Record<string, a
   };
 }
 
-function stringOption(name: string, value: string) {
-  return { name, type: ApplicationCommandOptionType.String, value };
+function stringOption(name: string, value: string, focused?: boolean) {
+  return { name, type: ApplicationCommandOptionType.String, value, ...(focused && { focused }) };
 }
 
+function makeAutocompleteInteraction(name: string, options: any[]) {
+  return {
+    type: InteractionType.ApplicationCommandAutocomplete,
+    guild_id: 'guild-1',
+    member: { user: { id: 'user-1' } },
+    data: { type: ApplicationCommandType.ChatInput, name, options },
+  };
+}
 /** Narrow the union returned by handleCommand/handleComponent for ephemeral results. */
 interface EphemeralData {
   content: string;
@@ -458,6 +466,144 @@ describe('DiscordService', () => {
       expect(result.type).toBe(InteractionResponseType.ChannelMessageWithSource);
       expect((result.data as EphemeralData).content).toContain('Already logged');
       expect((result.data as EphemeralData).flags).toBe(MessageFlags.Ephemeral);
+    });
+
+    describe('when the date is typed instead of picked', () => {
+      beforeEach(() => {
+        jest.useFakeTimers({ now: new Date('2026-12-01T12:00:00Z') });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it.each([
+        ['yesterday', '2026-11-30'],
+        ['-2', '2026-11-29'],
+        ['3 days ago', '2026-11-28'],
+      ])('reads %p relative to today (UTC)', async (typed, expected) => {
+        const interaction = makeCommandInteraction(COMMANDS.BACKFILL, [
+          stringOption('date', typed),
+          stringOption('activity', 'Push'),
+        ]);
+
+        const result = await service.handleCommand(interaction as any);
+
+        expect(trackingRepository.logActivity).toHaveBeenCalledWith(
+          'guild-1',
+          'user-1',
+          'push',
+          expected,
+        );
+        expect((result.data as EphemeralData).content).toContain(`for ${expected}`);
+      });
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // handleAutocomplete
+  // -----------------------------------------------------------------------
+
+  describe('handleAutocomplete', () => {
+    const backfillDate = (typed: string) =>
+      makeAutocompleteInteraction(COMMANDS.BACKFILL, [stringOption('date', typed, true)]);
+
+    const choicesOf = async (interaction: unknown) =>
+      (await service.handleAutocomplete(interaction as any)).data.choices;
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-01T12:00:00Z') });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    describe("/backfill's date", () => {
+      it('suggests the last seven days, newest first, from one read of the logs', async () => {
+        const choices = await choicesOf(backfillDate(''));
+
+        expect(choices.map((c) => c.value)).toEqual([
+          '2026-11-30',
+          '2026-11-29',
+          '2026-11-28',
+          '2026-11-27',
+          '2026-11-26',
+          '2026-11-25',
+          '2026-11-24',
+        ]);
+        expect(choices[0].name).toBe('Yesterday · Mon 30 Nov · ⬛ nothing logged');
+        expect(choices[6].name).toBe('7 days ago · Tue 24 Nov · ⬛ nothing logged');
+        expect(trackingRepository.getUserLogsForRange).toHaveBeenCalledTimes(1);
+        expect(trackingRepository.getUserLogsForRange).toHaveBeenCalledWith(
+          'guild-1',
+          'user-1',
+          '2026-11-24',
+          '2026-11-30',
+        );
+      });
+
+      it('shows what the user logged each day, colored like the /streak grid', async () => {
+        trackingRepository.getUserLogsForRange.mockResolvedValueOnce([
+          { date: '2026-11-30', activityName: 'legs' },
+          { date: '2026-11-30', activityName: 'walk' },
+          { date: '2026-11-29', activityName: 'rest' },
+        ]);
+
+        const [yesterday, twoDaysAgo, threeDaysAgo] = await choicesOf(backfillDate(''));
+
+        expect(yesterday.name).toBe('Yesterday · Mon 30 Nov · 🟩 Legs, Walk');
+        expect(twoDaysAgo.name).toBe('2 days ago · Sun 29 Nov · 🟦 Rest');
+        expect(threeDaysAgo.name).toBe('3 days ago · Sat 28 Nov · ⬛ nothing logged');
+      });
+
+      it('narrows the suggestions to what has been typed', async () => {
+        expect((await choicesOf(backfillDate('sat'))).map((c) => c.value)).toEqual(['2026-11-28']);
+        expect((await choicesOf(backfillDate('2 days'))).map((c) => c.value)).toEqual([
+          '2026-11-29',
+        ]);
+      });
+
+      it('offers just the day that typed text names, however far back', async () => {
+        expect(await choicesOf(backfillDate('yesterday'))).toEqual([
+          { name: 'Yesterday · Mon 30 Nov · ⬛ nothing logged', value: '2026-11-30' },
+        ]);
+
+        const [tenDaysAgo] = await choicesOf(backfillDate('-10'));
+        expect(tenDaysAgo).toEqual({
+          name: '2026-11-21 · Sat 21 Nov · ⬛ nothing logged',
+          value: '2026-11-21',
+        });
+        expect(trackingRepository.getUserLogsForRange).toHaveBeenLastCalledWith(
+          'guild-1',
+          'user-1',
+          '2026-11-21',
+          '2026-11-21',
+        );
+
+        expect((await choicesOf(backfillDate('2025-01-15'))).map((c) => c.value)).toEqual([
+          '2025-01-15',
+        ]);
+      });
+
+      it('suggests nothing for a future date, without reading the logs', async () => {
+        expect(await choicesOf(backfillDate('2099-01-01'))).toEqual([]);
+        expect(trackingRepository.getUserLogsForRange).not.toHaveBeenCalled();
+      });
+    });
+
+    it("still suggests activities for /backfill's activity once a date is filled in", async () => {
+      activityService.getActivities.mockResolvedValue([
+        { name: 'push', displayName: 'Push', emoji: '🫸', isDefault: true },
+        { name: 'rest', displayName: 'Rest', emoji: '😴', isDefault: true },
+      ]);
+      const interaction = makeAutocompleteInteraction(COMMANDS.BACKFILL, [
+        stringOption('date', '2026-11-30'),
+        stringOption('activity', 're', true),
+      ]);
+
+      expect(await choicesOf(interaction)).toEqual([{ name: '😴 Rest', value: 'Rest' }]);
+      expect(trackingRepository.getUserLogsForRange).not.toHaveBeenCalled();
     });
   });
 

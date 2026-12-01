@@ -131,7 +131,7 @@ Set the resulting HTTPS URL + `/interactions` as the **Interactions Endpoint URL
 | `/removeactivity <name>`      | Remove a custom activity (with autocomplete)           |
 | `/streak [user]`              | Streak stats and 30-day activity heatmap               |
 | `/leaderboard`                | Top 10 current streaks and all-time bests              |
-| `/backfill <date> <activity>` | Log a past date and recompute the streak               |
+| `/backfill <date> <activity>` | Log a past date (suggests the last 7 days, with what you logged; also takes `YYYY-MM-DD`, `yesterday`, `-2`) |
 
 ---
 

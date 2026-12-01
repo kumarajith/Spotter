@@ -11,7 +11,7 @@ import {
 import { ActivityService } from '../activity/activity.service';
 import { PanelService } from '../panel/panel.service';
 import { DiscordConfigService } from '../common/config/discord-config-service';
-import { addDays, todayUtc } from '../common/dates';
+import { addDays, resolveDate, shortDay, todayUtc } from '../common/dates';
 import { Activity, UserStreak } from '../common/types/models';
 import { StreakRepository } from '../tracking/streak.repository';
 import { TrackingRepository } from '../tracking/tracking.repository';
@@ -19,7 +19,9 @@ import { COMMANDS } from './commands';
 import { autocompleteResult, embedResponse, ephemeral, getStringOption } from './discord.utils';
 
 const EMBED_COLOR = 0x57f287; // Discord green
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** How many days back /backfill's date suggestions go, starting from yesterday. */
+const BACKFILL_SUGGESTED_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class DiscordService {
   constructor(
@@ -84,8 +86,13 @@ export class DiscordService {
 
     const focusedOption = (interaction.data.options ?? []).find(
       (opt) => (opt as { focused?: boolean }).focused,
-    ) as { value?: string } | undefined;
+    ) as { name?: string; value?: string } | undefined;
     const typedValue = focusedOption?.value?.toLowerCase() ?? '';
+
+    if (interaction.data.name === COMMANDS.BACKFILL && focusedOption?.name === 'date') {
+      const userId = interaction.member?.user.id ?? interaction.user?.id;
+      return autocompleteResult(await this.backfillDateChoices(guildId, userId, typedValue));
+    }
 
     if (
       interaction.data.name === COMMANDS.REMOVE_ACTIVITY ||
@@ -105,6 +112,55 @@ export class DiscordService {
     }
 
     return autocompleteResult([]);
+  }
+
+  /**
+   * Suggestions for /backfill's date: the last week, newest first, each showing
+   * what the user already logged that day, narrowed to what they have typed.
+   * Once the text names one day in a form `resolveDate` understands (a full
+   * date, "yesterday", "-10"), that day alone is offered, however far back.
+   * Discord submits a suggestion's value (YYYY-MM-DD) when one is picked, and
+   * whatever was typed when none is.
+   */
+  private async backfillDateChoices(guildId: string, userId: string | undefined, typed: string) {
+    const today = todayUtc();
+    const resolved = resolveDate(typed, today);
+
+    let dates: string[];
+    if (resolved) {
+      dates = resolved <= today ? [resolved] : [];
+    } else {
+      dates = Array.from({ length: BACKFILL_SUGGESTED_DAYS }, (_, i) =>
+        addDays(today, -(i + 1)),
+      ).filter((date) =>
+        `${relativeDay(date, today)} ${shortDay(date)} ${date}`.toLowerCase().includes(typed),
+      );
+    }
+    if (dates.length === 0) return [];
+
+    const logsByDate = new Map<string, string[]>();
+    if (userId) {
+      const logs = await this.trackingRepository.getUserLogsForRange(
+        guildId,
+        userId,
+        dates[dates.length - 1],
+        dates[0],
+      );
+      for (const log of logs) {
+        const names = logsByDate.get(log.date) ?? [];
+        names.push(log.activityName);
+        logsByDate.set(log.date, names);
+      }
+    }
+
+    return dates.map((date) => {
+      const daysAgo = Math.round((Date.parse(today) - Date.parse(date)) / DAY_MS);
+      const when =
+        daysAgo <= BACKFILL_SUGGESTED_DAYS
+          ? `${relativeDay(date, today)} · ${shortDay(date)}`
+          : `${date} · ${shortDay(date)}`;
+      return { name: truncate(`${when} · ${dayStatus(logsByDate.get(date))}`, 100), value: date };
+    });
   }
 
   async handleComponent(interaction: APIInteraction) {
@@ -309,16 +365,21 @@ export class DiscordService {
       return ephemeral('Could not identify user.');
     }
 
-    const date = getStringOption(interaction.data.options, 'date');
+    const typedDate = getStringOption(interaction.data.options, 'date');
     const typedActivity = getStringOption(interaction.data.options, 'activity');
 
-    if (!date || !typedActivity) {
+    if (!typedDate || !typedActivity) {
       return ephemeral('Both date and activity are required.');
     }
 
+    // Picking a suggestion submits YYYY-MM-DD; typing without picking submits
+    // the text as is, so "yesterday" or "-2" have to be understood here too.
     const today = todayUtc();
-    if (!isRealDate(date) || date > today) {
-      return ephemeral('❌ Invalid date. Use YYYY-MM-DD format and do not use a future date.');
+    const date = resolveDate(typedDate, today);
+    if (!date || date > today) {
+      return ephemeral(
+        '❌ Invalid date. Pick one from the list, or type YYYY-MM-DD, `yesterday` or `-2` (days back). Future dates are not allowed.',
+      );
     }
 
     // The option is free text; autocomplete only suggests. Accept what the
@@ -425,13 +486,22 @@ function setupFailureMessage(err: unknown): string {
   return '❌ Failed to post the tracker panel. Please try again.';
 }
 
-/**
- * True for a YYYY-MM-DD string that names a day that exists. The database
- * column is a real `date`, so "2025-02-31" has to be turned away here rather
- * than surface as a query error.
- */
-function isRealDate(value: string): boolean {
-  if (!DATE_RE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+/** "Today", "Yesterday" or "3 days ago" for a date on or before `today`. */
+function relativeDay(date: string, today: string): string {
+  const daysAgo = Math.round((Date.parse(today) - Date.parse(date)) / DAY_MS);
+  if (daysAgo === 0) return 'Today';
+  if (daysAgo === 1) return 'Yesterday';
+  return `${daysAgo} days ago`;
+}
+
+/** What a day looks like in /streak's grid, with the activities logged on it. */
+function dayStatus(activityNames: string[] | undefined): string {
+  if (!activityNames?.length) return '⬛ nothing logged';
+  const labels = activityNames.map((name) => name.charAt(0).toUpperCase() + name.slice(1));
+  const active = activityNames.some((name) => name.toLowerCase() !== 'rest');
+  return `${active ? '🟩' : '🟦'} ${labels.join(', ')}`;
+}
+
+function truncate(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
