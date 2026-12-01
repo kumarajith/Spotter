@@ -73,8 +73,9 @@ const commands: RESTPutAPIApplicationCommandsJSONBody = [
       {
         type: ApplicationCommandOptionType.String,
         name: 'date',
-        description: 'Date to backfill (YYYY-MM-DD, e.g. 2026-03-10)',
+        description: 'Pick a recent day, or type YYYY-MM-DD, yesterday, or -2 (days back)',
         required: true,
+        autocomplete: true,
       },
       {
         type: ApplicationCommandOptionType.String,
