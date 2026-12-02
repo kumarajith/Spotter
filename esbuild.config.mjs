@@ -1,7 +1,12 @@
 import { build } from 'esbuild';
 
 const result = await build({
-  entryPoints: ['src/lambda.ts', 'src/handlers/scheduler.ts', 'src/handlers/data-ops.ts'],
+  entryPoints: [
+    'src/lambda.ts',
+    'src/handlers/scheduler.ts',
+    'src/handlers/data-ops.ts',
+    'src/handlers/register-commands.ts',
+  ],
   outdir: 'dist',
   bundle: true,
   minify: true,

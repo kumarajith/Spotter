@@ -104,11 +104,13 @@ npm run dev
 
 ### 4. Register slash commands
 
+Deployed stacks register the commands themselves on every deploy (see [Deploy](#deploy)). For local development, register them for the app in `.env`:
+
 ```bash
 npm run commands:register
 ```
 
-Set `DISCORD_GUILD_ID` in `.env` for instant guild-scoped registration during development. Leave it unset for global registration (takes up to 1 hour to propagate).
+Set `DISCORD_GUILD_ID` in `.env` for instant guild-scoped registration during development; this also clears the app's global commands. Leave it unset for global registration.
 
 ### 5. Expose local server to Discord
 
@@ -162,19 +164,22 @@ Create an IAM OIDC identity provider for `token.actions.githubusercontent.com`, 
 ### Deploy
 
 ```bash
-# Dev
+# Dev (or push to the `development` branch)
 npm run infra:deploy:dev
 
-# Prod (via GitHub Actions — requires manual approval in GitHub environment "prod")
+# Prod (via GitHub Actions)
 git push origin main
 ```
 
+Every deploy runs the database migrations before the app Lambdas get new code, and registers the slash commands with Discord (globally) after the API Lambda has it. There is no separate step for either.
+
 ### CI/CD pipeline
 
-| Trigger                | Action                                                 |
-| ---------------------- | ------------------------------------------------------ |
-| Pull request to `main` | Lint → Test → Build → CDK synth                        |
-| Merge to `main`        | Deploy dev (automatic) → Deploy prod (manual approval) |
+| Trigger                   | Action                          |
+| ------------------------- | ------------------------------- |
+| Pull request to `main`    | Lint → Test → Build → CDK synth |
+| Push to `development`     | Deploy dev                      |
+| Merge to `main`           | Deploy prod                     |
 
 ---
 
@@ -191,7 +196,8 @@ git push origin main
 │   ├── scheduler/                      # Daily task service (streak summary, panel repost)
 │   ├── handlers/
 │   │   ├── scheduler.ts                # Scheduler Lambda entry point
-│   │   └── data-ops.ts                 # migrate: runs on every deploy
+│   │   ├── data-ops.ts                 # migrate: runs on every deploy
+│   │   └── register-commands.ts        # registers the slash commands on every deploy
 │   └── common/
 │       ├── config/                     # Discord credentials from env vars
 │       ├── dates.ts                    # UTC day helpers
@@ -205,11 +211,12 @@ git push origin main
 │           ├── api.ts                  # API Lambda + API Gateway
 │           ├── database.ts             # Aurora DSQL cluster
 │           ├── data-ops.ts             # migrate Lambda + deploy-time trigger
+│           ├── commands.ts             # register-commands Lambda + deploy-time trigger
 │           ├── scheduler.ts            # Scheduler Lambda + EventBridge Schedule
 │           ├── monitoring.ts           # CloudWatch alarms
 │           └── notifications.ts       # SNS alarm topic + email
 ├── scripts/
-│   ├── register-commands.ts            # Slash command registration
+│   ├── register-commands.ts            # Slash command registration from .env (local dev)
 │   ├── setup-local.ts                  # Creates/migrates the local database
 │   └── dev-server.ts                   # Local API dev server
 ├── esbuild.config.mjs
@@ -231,7 +238,7 @@ git push origin main
 | `npm run build`             | esbuild bundle to dist/                       |
 | `npm run lint`              | ESLint with auto-fix                          |
 | `npm run test`              | Unit + database tests (in-process Postgres)   |
-| `npm run commands:register` | Register slash commands with Discord          |
+| `npm run commands:register` | Register slash commands for `.env`'s app      |
 | `npm run infra:synth`       | Synthesize CloudFormation template            |
 | `npm run infra:diff:dev`    | Diff against deployed dev stack               |
 
@@ -242,7 +249,7 @@ npm test                  # App: unit tests + SQL tests against in-process Postg
 cd infra && npm test      # CDK template assertions (run `npm run build` first)
 ```
 
-92 test cases (68 app, 24 infrastructure) covering:
+128 test cases (102 app, 26 infrastructure) covering:
 
 | Area                 | What's tested                                                                          |
 | -------------------- | -------------------------------------------------------------------------------------- |
