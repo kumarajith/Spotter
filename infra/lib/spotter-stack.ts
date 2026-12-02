@@ -5,6 +5,7 @@ import { DatabaseConstruct } from './constructs/database';
 import { ApiConstruct } from './constructs/api';
 import { SchedulerConstruct } from './constructs/scheduler';
 import { DataOpsConstruct } from './constructs/data-ops';
+import { CommandsConstruct } from './constructs/commands';
 import { MonitoringConstruct } from './constructs/monitoring';
 import { NotificationsConstruct } from './constructs/notifications';
 
@@ -63,6 +64,13 @@ export class SpotterStack extends cdk.Stack {
       environment: props.environment,
       database: db,
       appFunctions: [api.apiLambda, scheduler.schedulerLambda],
+    });
+
+    new CommandsConstruct(this, 'Commands', {
+      environment: props.environment,
+      discordBotToken,
+      discordApplicationId,
+      interactionsFunction: api.apiLambda,
     });
 
     const alarmEmail = String(this.node.tryGetContext('alarmEmail') ?? '');

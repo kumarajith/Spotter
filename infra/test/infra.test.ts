@@ -73,9 +73,26 @@ describe('SpotterStack', () => {
 
   // 3. Lambda functions: API + Scheduler, the migrate function, and CDK's own providers
   describe('Lambda', () => {
-    test('application, migrate and CDK provider functions are created', () => {
-      // 2 application + migrate + log retention provider + deploy trigger provider
-      template.resourceCountIs('AWS::Lambda::Function', 5);
+    test('application, deploy-time and CDK provider functions are created', () => {
+      // 2 application + migrate + register-commands + log retention provider + deploy trigger provider
+      template.resourceCountIs('AWS::Lambda::Function', 6);
+    });
+
+    test('register-commands function has the Discord credentials and no database access', () => {
+      const functions = template.findResources('AWS::Lambda::Function', {
+        Properties: { Handler: 'handlers/register-commands.handler' },
+      });
+      const [fn] = Object.values(functions);
+      expect(fn.Properties.FunctionName).toBe('spotter-test-register-commands');
+      expect(Object.keys(fn.Properties.Environment.Variables).sort()).toEqual([
+        'DISCORD_APPLICATION_ID',
+        'DISCORD_BOT_TOKEN',
+        'NODE_ENV',
+      ]);
+
+      const roleId = fn.Properties.Role['Fn::GetAtt'][0];
+      const policies = Object.values(template.findResources('AWS::IAM::Policy'));
+      expect(policies.some((p) => JSON.stringify(p.Properties.Roles).includes(roleId))).toBe(false);
     });
 
     test('migrate function exists and can reach the DSQL cluster', () => {
@@ -141,21 +158,40 @@ describe('SpotterStack', () => {
     });
   });
 
-  // 3b. Deploy ordering: migrate -> app Lambdas update
-  describe('Deploy trigger', () => {
-    test('one trigger runs on deploy', () => {
-      template.resourceCountIs('Custom::Trigger', 1);
+  // 3b. Deploy ordering: migrate -> app Lambdas update -> register commands
+  describe('Deploy triggers', () => {
+    const triggerId = (pattern: RegExp) => {
+      const ids = Object.keys(template.findResources('Custom::Trigger')).filter((id) =>
+        pattern.test(id),
+      );
+      expect(ids).toHaveLength(1);
+      return ids[0];
+    };
+    const functionId = (handler: string) =>
+      Object.entries(template.findResources('AWS::Lambda::Function')).find(
+        ([, f]) => f.Properties.Handler === handler,
+      )![0];
+
+    test('two triggers run on deploy', () => {
+      template.resourceCountIs('Custom::Trigger', 2);
     });
 
     test('app Lambdas wait for the migration', () => {
-      const [migrate] = Object.keys(template.findResources('Custom::Trigger'));
-      expect(migrate).toMatch(/MigrateOnDeploy/);
-
+      const migrate = triggerId(/MigrateOnDeploy/);
       const functions = template.findResources('AWS::Lambda::Function');
       for (const handler of ['lambda.handler', 'handlers/scheduler.handler']) {
-        const fn = Object.values(functions).find((f) => f.Properties.Handler === handler);
-        expect(fn?.DependsOn).toEqual(expect.arrayContaining([migrate]));
+        expect(functions[functionId(handler)].DependsOn).toEqual(expect.arrayContaining([migrate]));
       }
+    });
+
+    test('commands are registered only after the API Lambda has its new code', () => {
+      const register = triggerId(/RegisterCommandsOnDeploy/);
+      const trigger = template.findResources('Custom::Trigger')[register];
+      expect(trigger.DependsOn).toEqual(expect.arrayContaining([functionId('lambda.handler')]));
+      // A version of the register-commands function, so a code change runs it again.
+      expect(JSON.stringify(trigger.Properties.HandlerArn)).toContain(
+        'CommandsRegisterCommandsCurrentVersion',
+      );
     });
   });
 
