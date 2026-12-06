@@ -135,6 +135,24 @@ Set the resulting HTTPS URL + `/interactions` as the **Interactions Endpoint URL
 | `/leaderboard`                | Top 10 current streaks and all-time bests              |
 | `/backfill <date> <activity>` | Log a past date (suggests the last 7 days, with what you logged; also takes `YYYY-MM-DD`, `yesterday`, `-2`) |
 
+### Year recap
+
+Cards are images made on your machine, checked, then uploaded; the bot only serves them. The bot posts the server's card once, with a "Your 2026" button that shows each person their own card (only to them, with "Share in channel").
+
+```bash
+# Render from prod (read-only) into recap/out/<theme>/. Names and one-liners come from
+# recap/people.json (format: scripts/recap/people.example.json); recap/ is gitignored.
+npx tsx scripts/recap.ts render --env prod --guild <server id> --theme midnight
+
+# Replace the server's cards in a database. Dev's test server can take prod's cards.
+npx tsx scripts/recap.ts upload --env prod --guild <server id> --theme midnight
+
+# Have the bot post the server card and the button in the server's tracked channels.
+npx tsx scripts/recap.ts post --env prod --guild <server id>
+```
+
+People with fewer than 10 workout days get a short reply instead of a card.
+
 ---
 
 ## Deployment
@@ -289,6 +307,13 @@ Schema changes go in `src/db/migrations/` and are applied automatically on every
 - [x] DynamoDB table and import code removed after the v4 cutover
 - [ ] **Observability** — structured JSON logging, correlation IDs across Lambda invocations, CloudWatch Logs Insights or Sentry integration
 - [ ] **Dashboard** — CloudWatch dashboard or Grafana for key metrics (latency, error rates, streak activity)
+- [x] 2026 year recap: cards rendered locally (`scripts/recap.ts`), posted by the bot with a "Your 2026" button
+- [ ] **Generic year recap** — today's recap is a one-off for 2026 and one server. Make it work for any year and any server without hand steps:
+  - Draw cards in the Lambda when someone clicks, so they're always current and `recap_cards` (PNG blobs in DSQL) can go; reply "thinking…" first if drawing can miss Discord's 3-second limit
+  - No hardcoded year: `RECAP_YEAR` and the year in button ids and texts come from the date
+  - One-liners, display names and avatars in the database instead of the local `recap/people.json`, with Bedrock (Kimi K2.5 / Qwen3) drafting lines for an admin to approve
+  - Post automatically on a set date for every server with tracked channels, instead of `scripts/recap.ts post`
+  - Theme chosen per server; drop the 10-workout-day card threshold or make it a setting
 
 ---
 

@@ -5,8 +5,10 @@ import {
   APIEmbed,
   APIInteraction,
   APIMessageComponentInteraction,
+  ButtonStyle,
   ComponentType,
   InteractionResponseType,
+  MessageFlags,
 } from 'discord-api-types/v10';
 import { ActivityService } from '../activity/activity.service';
 import { PanelService } from '../panel/panel.service';
@@ -15,8 +17,16 @@ import { addDays, resolveDate, shortDay, todayUtc } from '../common/dates';
 import { Activity, UserStreak } from '../common/types/models';
 import { StreakRepository } from '../tracking/streak.repository';
 import { TrackingRepository } from '../tracking/tracking.repository';
+import { RecapRepository } from '../recap/recap.repository';
+import { RECAP_BUTTONS, RECAP_MIN_WORKOUT_DAYS, RECAP_YEAR } from '../recap/recap.constants';
 import { COMMANDS } from './commands';
-import { autocompleteResult, embedResponse, ephemeral, getStringOption } from './discord.utils';
+import {
+  autocompleteResult,
+  embedResponse,
+  ephemeral,
+  getStringOption,
+  withFiles,
+} from './discord.utils';
 
 const EMBED_COLOR = 0x57f287; // Discord green
 /** How many days back /backfill's date suggestions go, starting from yesterday. */
@@ -30,6 +40,7 @@ export class DiscordService {
     private readonly discordConfig: DiscordConfigService,
     private readonly streakRepository: StreakRepository,
     private readonly trackingRepository: TrackingRepository,
+    private readonly recapRepository: RecapRepository,
   ) {}
 
   async handleCommand(interaction: APIApplicationCommandInteraction) {
@@ -175,8 +186,92 @@ export class DiscordService {
     if (custom_id.startsWith('log_activity:')) {
       return this.handleLogActivity(componentInteraction);
     }
+    if (custom_id === RECAP_BUTTONS.OPEN || custom_id === RECAP_BUTTONS.SHARE) {
+      return this.handleRecapButton(componentInteraction, custom_id === RECAP_BUTTONS.SHARE);
+    }
 
     return ephemeral('Unknown component.');
+  }
+
+  /**
+   * "Your 2026" shows the clicker their own card, visible only to them, with a
+   * "Share in channel" button that posts it for everyone. Cards are made by
+   * scripts/recap.ts; people without enough workout days have none.
+   */
+  private async handleRecapButton(interaction: APIMessageComponentInteraction, share: boolean) {
+    const guildId = interaction.guild_id;
+    const userId = interaction.member?.user.id ?? interaction.user?.id;
+    if (!guildId || !userId) {
+      return ephemeral('This can only be used in a server.');
+    }
+
+    const png = await this.recapRepository.getCard(guildId, RECAP_YEAR, userId);
+    if (!png) {
+      return ephemeral(await this.noRecapCardReason(guildId, userId));
+    }
+
+    const filename = `spotter-${RECAP_YEAR}-${userId}.png`;
+    const files = [{ name: filename, data: png }];
+    if (share) {
+      return withFiles(
+        {
+          type: InteractionResponseType.ChannelMessageWithSource,
+          data: {
+            content: `<@${userId}>'s ${RECAP_YEAR}`,
+            allowed_mentions: { parse: [] },
+            attachments: [{ id: 0, filename }],
+          },
+        },
+        files,
+      );
+    }
+    return withFiles(
+      {
+        type: InteractionResponseType.ChannelMessageWithSource,
+        data: {
+          content: 'Your year. Only you can see this until you share it.',
+          flags: MessageFlags.Ephemeral,
+          attachments: [{ id: 0, filename }],
+          components: [
+            {
+              type: ComponentType.ActionRow,
+              components: [
+                {
+                  type: ComponentType.Button,
+                  style: ButtonStyle.Secondary,
+                  label: 'Share in channel',
+                  custom_id: RECAP_BUTTONS.SHARE,
+                },
+              ],
+            },
+          ],
+        },
+      },
+      files,
+    );
+  }
+
+  /**
+   * Cards are made ahead of time (scripts/recap.ts), so someone without one is
+   * either short of workout days or got there after the cards were made.
+   */
+  private async noRecapCardReason(guildId: string, userId: string): Promise<string> {
+    const days = await this.recapRepository.countWorkoutDays(
+      guildId,
+      userId,
+      `${RECAP_YEAR}-01-01`,
+      `${RECAP_YEAR}-12-31`,
+    );
+    if (days < RECAP_MIN_WORKOUT_DAYS) {
+      return (
+        `No ${RECAP_YEAR} card for you: cards need at least ${RECAP_MIN_WORKOUT_DAYS} workout days, ` +
+        `and Rest days don't count. You have ${days}.`
+      );
+    }
+    return (
+      `No ${RECAP_YEAR} card for you yet: the cards were made before you reached ` +
+      `${RECAP_MIN_WORKOUT_DAYS} workout days (you have ${days}). Yours comes when the cards are refreshed.`
+    );
   }
 
   private async handleLogActivity(interaction: APIMessageComponentInteraction) {

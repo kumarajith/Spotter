@@ -28,3 +28,6 @@ coverage/
 
 # Local database (PGlite data folder)
 .pglite/
+
+# Year recap cards, names and one-liners (scripts/recap.ts): Discord ids, keep out of git
+/recap/
