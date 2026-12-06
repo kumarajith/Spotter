@@ -307,6 +307,13 @@ Schema changes go in `src/db/migrations/` and are applied automatically on every
 - [x] DynamoDB table and import code removed after the v4 cutover
 - [ ] **Observability** — structured JSON logging, correlation IDs across Lambda invocations, CloudWatch Logs Insights or Sentry integration
 - [ ] **Dashboard** — CloudWatch dashboard or Grafana for key metrics (latency, error rates, streak activity)
+- [x] 2026 year recap: cards rendered locally (`scripts/recap.ts`), posted by the bot with a "Your 2026" button
+- [ ] **Generic year recap** — today's recap is a one-off for 2026 and one server. Make it work for any year and any server without hand steps:
+  - Draw cards in the Lambda when someone clicks, so they're always current and `recap_cards` (PNG blobs in DSQL) can go; reply "thinking…" first if drawing can miss Discord's 3-second limit
+  - No hardcoded year: `RECAP_YEAR` and the year in button ids and texts come from the date
+  - One-liners, display names and avatars in the database instead of the local `recap/people.json`, with Bedrock (Kimi K2.5 / Qwen3) drafting lines for an admin to approve
+  - Post automatically on a set date for every server with tracked channels, instead of `scripts/recap.ts post`
+  - Theme chosen per server; drop the 10-workout-day card threshold or make it a setting
 
 ---
 
