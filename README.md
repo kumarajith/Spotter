@@ -134,11 +134,10 @@ Set the resulting HTTPS URL + `/interactions` as the **Interactions Endpoint URL
 | `/streak [user]`              | Streak stats and 30-day activity heatmap               |
 | `/leaderboard`                | Top 10 current streaks and all-time bests              |
 | `/backfill <date> <activity>` | Log a past date (suggests the last 7 days, with what you logged; also takes `YYYY-MM-DD`, `yesterday`, `-2`) |
-| `/recap`                      | Post the server's year-in-review card with a "Your 2026" button (needs Manage Server; cards come from `scripts/recap.ts`) |
 
 ### Year recap
 
-Cards are images made on your machine, checked, then uploaded; the bot only serves them.
+Cards are images made on your machine, checked, then uploaded; the bot only serves them. The bot posts the server's card once, with a "Your 2026" button that shows each person their own card (only to them, with "Share in channel").
 
 ```bash
 # Render from prod (read-only) into recap/out/<theme>/. Names and one-liners come from
@@ -147,9 +146,12 @@ npx tsx scripts/recap.ts render --env prod --guild <server id> --theme midnight
 
 # Replace the server's cards in a database. Dev's test server can take prod's cards.
 npx tsx scripts/recap.ts upload --env prod --guild <server id> --theme midnight
+
+# Have the bot post the server card and the button in the server's tracked channels.
+npx tsx scripts/recap.ts post --env prod --guild <server id>
 ```
 
-Then run `/recap` in the channel. People with fewer than 10 workout days get a short reply instead of a card.
+People with fewer than 10 workout days get a short reply instead of a card.
 
 ---
 

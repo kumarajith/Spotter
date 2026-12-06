@@ -300,33 +300,6 @@ describe('DiscordService', () => {
       files?: { name: string; data: Buffer }[];
     };
 
-    it("/recap posts the server's card for everyone, with a button for your own", async () => {
-      recapRepository.getCard.mockResolvedValue(png);
-      streakRepository.getGuildStreaks.mockResolvedValue([
-        { userId: 'user-2', currentStreak: 0, bestStreak: 40 },
-        { userId: 'user-3', currentStreak: 12, bestStreak: 247 },
-      ]);
-
-      const result = (await service.handleCommand(
-        makeCommandInteraction(COMMANDS.RECAP) as any,
-      )) as unknown as FileResult;
-
-      expect(recapRepository.getCard).toHaveBeenCalledWith('guild-1', 2026, 'server');
-      expect(result.data.flags).toBeUndefined();
-      expect(result.data.content).toContain('Longest streak: <@user-3>, 247 days.');
-      expect(result.data.allowed_mentions).toEqual({ parse: [] });
-      expect(result.data.attachments).toEqual([{ id: 0, filename: 'spotter-2026.png' }]);
-      expect(result.files).toEqual([{ name: 'spotter-2026.png', data: png }]);
-      expect(result.data.components?.[0].components[0].custom_id).toBe(RECAP_BUTTONS.OPEN);
-    });
-
-    it('/recap says so when no recap was made for the server', async () => {
-      const result = await service.handleCommand(makeCommandInteraction(COMMANDS.RECAP) as any);
-
-      expect((result.data as EphemeralData).flags).toBe(MessageFlags.Ephemeral);
-      expect((result.data as EphemeralData).content).toContain('No 2026 recap');
-    });
-
     it("the button shows the clicker's own card only to them, with a share button", async () => {
       recapRepository.getCard.mockResolvedValue(png);
 

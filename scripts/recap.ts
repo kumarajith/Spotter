@@ -4,6 +4,7 @@
  *
  *   npx tsx scripts/recap.ts render --env prod --guild <id> [--as-of YYYY-MM-DD] [--theme all]
  *   npx tsx scripts/recap.ts upload --env dev|prod --guild <id> --theme <name> [--extra <userId>=<userId>]
+ *   npx tsx scripts/recap.ts post --env dev|prod --guild <id>
  *
  * `render` only reads. Cards go to recap/out/<theme>/, with names and one-liners
  * taken from recap/people.json (see scripts/recap/people.example.json); recap/
@@ -13,6 +14,10 @@
  * one rendered, which is how dev gets prod's cards to test with; `--extra` stores
  * one person's card under another user id too, so a tester without a card can
  * still click through.
+ *
+ * `post` has the bot post the server card, with the "Your 2026" button, in the
+ * guild's tracked channels: it invokes the scheduler Lambda's post-recap action.
+ * Running it twice posts twice.
  *
  * --env dev|prod reads the DSQL endpoint from the Spotter-<env> stack (AWS
  * credentials needed); --env local uses the PGlite folder in .pglite.
@@ -239,6 +244,42 @@ async function upload(args: Record<string, string | undefined>, extras: string[]
   );
 }
 
+function post(args: Record<string, string | undefined>) {
+  const env = required(args.env, '--env');
+  const guild = required(args.guild, '--guild');
+  if (env !== 'dev' && env !== 'prod') throw new Error('--env must be dev or prod');
+  const aws = (...cmd: string[]) =>
+    execFileSync('aws', [...cmd, '--region', 'ap-south-1'], { encoding: 'utf8' }).trim();
+
+  const fn = aws(
+    'cloudformation',
+    'describe-stack-resources',
+    '--stack-name',
+    `Spotter-${env}`,
+    '--query',
+    "StackResources[?ResourceType=='AWS::Lambda::Function' && starts_with(LogicalResourceId, 'SchedulerSchedulerHandler')].PhysicalResourceId | [0]",
+    '--output',
+    'text',
+  );
+  if (!fn || fn === 'None') throw new Error(`No scheduler Lambda in Spotter-${env}`);
+
+  const outFile = join('recap', 'post-result.json');
+  mkdirSync('recap', { recursive: true });
+  aws(
+    'lambda',
+    'invoke',
+    '--function-name',
+    fn,
+    '--cli-binary-format',
+    'raw-in-base64-out',
+    '--payload',
+    JSON.stringify({ action: 'post-recap', guildId: guild }),
+    outFile,
+  );
+  const results = JSON.parse(readFileSync(outFile, 'utf8')) as unknown;
+  console.log(JSON.stringify(results, null, 2));
+}
+
 function required(value: string | undefined, flag: string): string {
   if (!value) throw new Error(`${flag} is required`);
   return value;
@@ -265,8 +306,10 @@ async function main() {
       return render(args);
     case 'upload':
       return upload(args, extra ?? []);
+    case 'post':
+      return post(args);
     default:
-      throw new Error('Usage: recap.ts render|upload [options] (see the comment at the top)');
+      throw new Error('Usage: recap.ts render|upload|post [options] (see the comment at the top)');
   }
 }
 

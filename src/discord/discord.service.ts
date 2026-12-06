@@ -18,12 +18,7 @@ import { Activity, UserStreak } from '../common/types/models';
 import { StreakRepository } from '../tracking/streak.repository';
 import { TrackingRepository } from '../tracking/tracking.repository';
 import { RecapRepository } from '../recap/recap.repository';
-import {
-  RECAP_BUTTONS,
-  RECAP_MIN_WORKOUT_DAYS,
-  RECAP_YEAR,
-  SERVER_CARD_KEY,
-} from '../recap/recap.constants';
+import { RECAP_BUTTONS, RECAP_MIN_WORKOUT_DAYS, RECAP_YEAR } from '../recap/recap.constants';
 import { COMMANDS } from './commands';
 import {
   autocompleteResult,
@@ -76,8 +71,6 @@ export class DiscordService {
           interaction as APIChatInputApplicationCommandInteraction,
           guildId,
         );
-      case COMMANDS.RECAP:
-        return this.handleRecapPost(guildId);
       default:
         return ephemeral('Command not implemented yet.');
     }
@@ -198,51 +191,6 @@ export class DiscordService {
     }
 
     return ephemeral('Unknown component.');
-  }
-
-  /**
-   * /recap: the server's card, posted for everyone, with a button for each
-   * person's own. The text names whoever has the longest streak, without a ping.
-   */
-  private async handleRecapPost(guildId: string) {
-    const png = await this.recapRepository.getCard(guildId, RECAP_YEAR, SERVER_CARD_KEY);
-    if (!png) {
-      return ephemeral(`No ${RECAP_YEAR} recap has been made for this server yet.`);
-    }
-
-    const streaks = await this.streakRepository.getGuildStreaks(guildId, todayUtc());
-    const best = streaks.reduce<UserStreak | undefined>(
-      (top, s) => (s.bestStreak > (top?.bestStreak ?? 0) ? s : top),
-      undefined,
-    );
-    const shoutout = best ? ` Longest streak: <@${best.userId}>, ${best.bestStreak} days.` : '';
-
-    const filename = `spotter-${RECAP_YEAR}.png`;
-    return withFiles(
-      {
-        type: InteractionResponseType.ChannelMessageWithSource,
-        data: {
-          content: `**Spotter ${RECAP_YEAR}**: here's the server's year.${shoutout} Tap below for yours.`,
-          allowed_mentions: { parse: [] },
-          attachments: [{ id: 0, filename }],
-          components: [
-            {
-              type: ComponentType.ActionRow,
-              components: [
-                {
-                  type: ComponentType.Button,
-                  style: ButtonStyle.Primary,
-                  label: `Your ${RECAP_YEAR}`,
-                  emoji: { name: '🎁' },
-                  custom_id: RECAP_BUTTONS.OPEN,
-                },
-              ],
-            },
-          ],
-        },
-      },
-      [{ name: filename, data: png }],
-    );
   }
 
   /**
