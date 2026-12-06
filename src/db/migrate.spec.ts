@@ -14,11 +14,11 @@ describe('runMigrations', () => {
   });
 
   it('applies every migration on a fresh database, then nothing on the next run', async () => {
-    expect(await runMigrations(db)).toEqual(['0001_init']);
+    expect(await runMigrations(db)).toEqual(['0001_init', '0002_recap_cards']);
     expect(await runMigrations(db)).toEqual([]);
 
-    const recorded = await db.query('SELECT id FROM schema_migrations');
-    expect(recorded).toEqual([{ id: '0001_init' }]);
+    const recorded = await db.query('SELECT id FROM schema_migrations ORDER BY id');
+    expect(recorded).toEqual([{ id: '0001_init' }, { id: '0002_recap_cards' }]);
   });
 
   it('creates the tables and the streak view', async () => {
@@ -28,6 +28,7 @@ describe('runMigrations', () => {
       'tracked_channels',
       'legacy_best_streaks',
       'streak_runs',
+      'recap_cards',
     ]) {
       await expect(db.query(`SELECT * FROM ${relation} LIMIT 0`)).resolves.toEqual([]);
     }

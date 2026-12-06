@@ -12,6 +12,8 @@ import { PanelService } from '../panel/panel.service';
 import { DiscordConfigService } from '../common/config/discord-config-service';
 import { StreakRepository } from '../tracking/streak.repository';
 import { TrackingRepository } from '../tracking/tracking.repository';
+import { RecapRepository } from '../recap/recap.repository';
+import { RECAP_BUTTONS } from '../recap/recap.constants';
 import { COMMANDS } from './commands';
 
 // ---------------------------------------------------------------------------
@@ -82,6 +84,7 @@ describe('DiscordService', () => {
   let trackingRepository: jest.Mocked<
     Pick<TrackingRepository, 'logActivity' | 'getUserLogsForRange' | 'getUserActivityCounts'>
   >;
+  let recapRepository: jest.Mocked<Pick<RecapRepository, 'getCard' | 'countWorkoutDays'>>;
 
   beforeEach(() => {
     activityService = {
@@ -109,12 +112,18 @@ describe('DiscordService', () => {
       getUserActivityCounts: jest.fn().mockResolvedValue(new Map()),
     };
 
+    recapRepository = {
+      getCard: jest.fn().mockResolvedValue(null),
+      countWorkoutDays: jest.fn().mockResolvedValue(0),
+    };
+
     service = new DiscordService(
       activityService as unknown as ActivityService,
       panelService as unknown as PanelService,
       discordConfig,
       streakRepository as unknown as StreakRepository,
       trackingRepository as unknown as TrackingRepository,
+      recapRepository as unknown as RecapRepository,
     );
   });
 
@@ -271,6 +280,107 @@ describe('DiscordService', () => {
       expect(result.type).toBe(InteractionResponseType.ChannelMessageWithSource);
       expect((result.data as EphemeralData).content).toContain('Could not determine the channel');
       expect((result.data as EphemeralData).flags).toBe(MessageFlags.Ephemeral);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // /recap and its buttons
+  // -----------------------------------------------------------------------
+
+  describe('recap', () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    type FileResult = {
+      data: {
+        content: string;
+        flags?: MessageFlags;
+        attachments?: { id: number; filename: string }[];
+        components?: { components: { custom_id: string }[] }[];
+        allowed_mentions?: unknown;
+      };
+      files?: { name: string; data: Buffer }[];
+    };
+
+    it("/recap posts the server's card for everyone, with a button for your own", async () => {
+      recapRepository.getCard.mockResolvedValue(png);
+      streakRepository.getGuildStreaks.mockResolvedValue([
+        { userId: 'user-2', currentStreak: 0, bestStreak: 40 },
+        { userId: 'user-3', currentStreak: 12, bestStreak: 247 },
+      ]);
+
+      const result = (await service.handleCommand(
+        makeCommandInteraction(COMMANDS.RECAP) as any,
+      )) as unknown as FileResult;
+
+      expect(recapRepository.getCard).toHaveBeenCalledWith('guild-1', 2026, 'server');
+      expect(result.data.flags).toBeUndefined();
+      expect(result.data.content).toContain('Longest streak: <@user-3>, 247 days.');
+      expect(result.data.allowed_mentions).toEqual({ parse: [] });
+      expect(result.data.attachments).toEqual([{ id: 0, filename: 'spotter-2026.png' }]);
+      expect(result.files).toEqual([{ name: 'spotter-2026.png', data: png }]);
+      expect(result.data.components?.[0].components[0].custom_id).toBe(RECAP_BUTTONS.OPEN);
+    });
+
+    it('/recap says so when no recap was made for the server', async () => {
+      const result = await service.handleCommand(makeCommandInteraction(COMMANDS.RECAP) as any);
+
+      expect((result.data as EphemeralData).flags).toBe(MessageFlags.Ephemeral);
+      expect((result.data as EphemeralData).content).toContain('No 2026 recap');
+    });
+
+    it("the button shows the clicker's own card only to them, with a share button", async () => {
+      recapRepository.getCard.mockResolvedValue(png);
+
+      const result = (await service.handleComponent(
+        makeComponentInteraction(RECAP_BUTTONS.OPEN) as any,
+      )) as unknown as FileResult;
+
+      expect(recapRepository.getCard).toHaveBeenCalledWith('guild-1', 2026, 'user-1');
+      expect(result.data.flags).toBe(MessageFlags.Ephemeral);
+      expect(result.files?.[0].data).toBe(png);
+      expect(result.data.components?.[0].components[0].custom_id).toBe(RECAP_BUTTONS.SHARE);
+    });
+
+    it('sharing posts the card in the channel, naming its owner without pinging them', async () => {
+      recapRepository.getCard.mockResolvedValue(png);
+
+      const result = (await service.handleComponent(
+        makeComponentInteraction(RECAP_BUTTONS.SHARE) as any,
+      )) as unknown as FileResult;
+
+      expect(result.data.flags).toBeUndefined();
+      expect(result.data.content).toBe("<@user-1>'s 2026");
+      expect(result.data.allowed_mentions).toEqual({ parse: [] });
+      expect(result.files?.[0].data).toBe(png);
+    });
+
+    it('tells someone short of workout days how many they have, only to them', async () => {
+      recapRepository.countWorkoutDays.mockResolvedValue(3);
+
+      const result = await service.handleComponent(
+        makeComponentInteraction(RECAP_BUTTONS.OPEN) as any,
+      );
+
+      expect(recapRepository.countWorkoutDays).toHaveBeenCalledWith(
+        'guild-1',
+        'user-1',
+        '2026-01-01',
+        '2026-12-31',
+      );
+      expect((result.data as EphemeralData).flags).toBe(MessageFlags.Ephemeral);
+      expect((result.data as EphemeralData).content).toBe(
+        "No 2026 card for you: cards need at least 10 workout days, and Rest days don't count. You have 3.",
+      );
+    });
+
+    it('tells someone who qualified after the cards were made that theirs comes later', async () => {
+      recapRepository.countWorkoutDays.mockResolvedValue(12);
+
+      const result = await service.handleComponent(
+        makeComponentInteraction(RECAP_BUTTONS.OPEN) as any,
+      );
+
+      expect((result.data as EphemeralData).content).toContain('made before you reached 10');
+      expect((result.data as EphemeralData).content).toContain('you have 12');
     });
   });
 

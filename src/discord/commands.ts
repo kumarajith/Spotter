@@ -1,8 +1,10 @@
 import {
   ApplicationCommandOptionType,
   ApplicationCommandType,
+  PermissionFlagsBits,
   RESTPutAPIApplicationCommandsJSONBody,
 } from 'discord-api-types/v10';
+import { RECAP_YEAR } from '../recap/recap.constants';
 
 export const COMMANDS = {
   SETUP: 'setup',
@@ -11,6 +13,7 @@ export const COMMANDS = {
   STREAK: 'streak',
   LEADERBOARD: 'leaderboard',
   BACKFILL: 'backfill',
+  RECAP: 'recap',
 } as const;
 
 /**
@@ -95,5 +98,12 @@ export const COMMAND_DEFINITIONS: RESTPutAPIApplicationCommandsJSONBody = [
         autocomplete: true,
       },
     ],
+  },
+  {
+    type: ApplicationCommandType.ChatInput,
+    name: COMMANDS.RECAP,
+    description: `Post the server's ${RECAP_YEAR} recap here, with a button for everyone's own card`,
+    // Only people who can manage the server see it; it posts once, for everyone.
+    default_member_permissions: String(PermissionFlagsBits.ManageGuild),
   },
 ];

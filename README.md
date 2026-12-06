@@ -134,6 +134,22 @@ Set the resulting HTTPS URL + `/interactions` as the **Interactions Endpoint URL
 | `/streak [user]`              | Streak stats and 30-day activity heatmap               |
 | `/leaderboard`                | Top 10 current streaks and all-time bests              |
 | `/backfill <date> <activity>` | Log a past date (suggests the last 7 days, with what you logged; also takes `YYYY-MM-DD`, `yesterday`, `-2`) |
+| `/recap`                      | Post the server's year-in-review card with a "Your 2026" button (needs Manage Server; cards come from `scripts/recap.ts`) |
+
+### Year recap
+
+Cards are images made on your machine, checked, then uploaded; the bot only serves them.
+
+```bash
+# Render from prod (read-only) into recap/out/<theme>/. Names and one-liners come from
+# recap/people.json (format: scripts/recap/people.example.json); recap/ is gitignored.
+npx tsx scripts/recap.ts render --env prod --guild <server id> --theme midnight
+
+# Replace the server's cards in a database. Dev's test server can take prod's cards.
+npx tsx scripts/recap.ts upload --env prod --guild <server id> --theme midnight
+```
+
+Then run `/recap` in the channel. People with fewer than 10 workout days get a short reply instead of a card.
 
 ---
 

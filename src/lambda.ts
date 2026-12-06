@@ -10,6 +10,8 @@ import { TrackingRepository } from './tracking/tracking.repository';
 import { PanelRepository } from './panel/panel.repository';
 import { PanelService } from './panel/panel.service';
 import { DiscordService } from './discord/discord.service';
+import { toHttpResponse } from './discord/http-response';
+import { RecapRepository } from './recap/recap.repository';
 
 const DISCORD_PUBLIC_KEY = process.env.DISCORD_PUBLIC_KEY ?? '';
 
@@ -30,6 +32,7 @@ function init(): DiscordService {
     discordConfig,
     new StreakRepository(db),
     new TrackingRepository(db),
+    new RecapRepository(db),
   );
 
   return discordService;
@@ -87,9 +90,5 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     };
   }
 
-  return {
-    statusCode: 200,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(response),
-  };
+  return toHttpResponse(response);
 };
