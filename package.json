@@ -23,18 +23,18 @@
     "infra:deploy:prod": "cd infra && npx cdk deploy -c env=prod"
   },
   "dependencies": {
-    "@aws-sdk/credential-providers": "^3.1169.0",
-    "@aws-sdk/dsql-signer": "^3.1169.0",
+    "@aws-sdk/credential-providers": "^3.1185.0",
+    "@aws-sdk/dsql-signer": "^3.1185.0",
     "@aws/aurora-dsql-node-postgres-connector": "^0.1.9",
     "@discordjs/builders": "^1.13.1",
     "@discordjs/rest": "^2.6.0",
-    "discord-api-types": "^0.38.42",
+    "discord-api-types": "^0.38.62",
     "discord-interactions": "^4.4.0",
     "dotenv": "^17.3.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.16",
+    "@electric-sql/pglite": "^0.6.1",
     "@eslint/eslintrc": "^3.2.0",
     "@eslint/js": "^9.18.0",
     "@fontsource/fraunces": "^5.3.0",
@@ -43,22 +43,22 @@
     "@resvg/resvg-js": "^2.6.2",
     "@types/aws-lambda": "^8.10.161",
     "@types/jest": "^30.0.0",
-    "@types/node": "^22.10.7",
+    "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.18.0",
-    "eslint-config-prettier": "^10.0.1",
+    "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.2.2",
     "globals": "^16.0.0",
     "jest": "^30.0.0",
-    "prettier": "^3.4.2",
+    "prettier": "^3.10.2",
     "satori": "^0.64.3",
     "source-map-support": "^0.5.21",
     "ts-jest": "^29.2.5",
     "tsconfig-paths": "^4.2.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.3",
-    "typescript-eslint": "^8.20.0"
+    "typescript-eslint": "^8.74.0"
   },
   "jest": {
     "moduleFileExtensions": [
